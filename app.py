@@ -1101,8 +1101,9 @@ def recalculate_all_active_orders_time():
     current_time = datetime.utcnow()
 
     # Получаем все активные заказы, отсортированные по времени создания
+    # 'в ожидании запчасти' не учитывается — эти заказы не блокируют очередь
     active_orders = Order.query.filter(
-        Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
+        Order.status.in_(['новый', 'в работе'])
     ).order_by(Order.created_at.asc()).all()
 
     # Цепочка: каждый следующий заказ готов через 10 минут после предыдущего
@@ -1139,9 +1140,10 @@ def calculate_estimated_ready_time():
     # Базовое время обработки одного заказа (в минутах)
     processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
 
-    # Получаем все активные заказы (новый + в работе + в ожидании запчасти)
+    # Получаем все активные заказы (новый + в работе)
+    # 'в ожидании запчасти' не учитывается — эти заказы не блокируют очередь
     active_orders = Order.query.filter(
-        Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
+        Order.status.in_(['новый', 'в работе'])
     ).order_by(Order.created_at.asc()).all()
 
     current_time = datetime.utcnow()
@@ -1371,8 +1373,9 @@ def get_orders_queue():
         processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
 
         # Получаем все активные заказы
+        # 'в ожидании запчасти' не учитывается — эти заказы не блокируют очередь
         active_orders = Order.query.filter(
-            Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
+            Order.status.in_(['новый', 'в работе'])
         ).order_by(Order.created_at.asc()).all()
 
         current_time = datetime.utcnow()
