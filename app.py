@@ -1107,11 +1107,16 @@ def recalculate_all_active_orders_time():
     ).order_by(Order.created_at.asc()).all()
 
     # Цепочка: каждый следующий заказ готов через 10 минут после предыдущего
+    # Заказы "в работе" с уже установленным временем — не трогаем
     prev_ready_at = current_time
     for order in active_orders:
-        estimated_ready_at = prev_ready_at + timedelta(minutes=processing_time_minutes)
-        order.estimated_ready_at = estimated_ready_at
-        prev_ready_at = estimated_ready_at
+        if order.status == 'в работе' and order.estimated_ready_at:
+            # Уже в работе — сохраняем существующее время, берём его как базу для следующего
+            prev_ready_at = order.estimated_ready_at
+        else:
+            estimated_ready_at = prev_ready_at + timedelta(minutes=processing_time_minutes)
+            order.estimated_ready_at = estimated_ready_at
+            prev_ready_at = estimated_ready_at
 
     # Сохраняем изменения
     db.session.commit()
