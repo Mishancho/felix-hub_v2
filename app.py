@@ -1092,26 +1092,25 @@ def recalculate_all_active_orders_time():
     Пересчитывает время готовности для всех активных заказов в очереди.
     Вызывается при создании нового заказа или изменении статуса.
 
-    Логика:
-    - Получаем все активные заказы, отсортированные по времени создания
-    - Каждому заказу присваиваем время: позиция × 10 минут
-    - Сохраняем обновленное время в БД
+    Логика (цепочка):
+    - Первый заказ: now + 10 минут
+    - Каждый следующий: estimated_ready_at предыдущего + 10 минут
+    - При завершении заказа ('готово'/'выдано') очередь пересчитывается от текущего момента
     """
     processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
     current_time = datetime.utcnow()
 
-    # Получаем все активные заказы
+    # Получаем все активные заказы, отсортированные по времени создания
     active_orders = Order.query.filter(
         Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
     ).order_by(Order.created_at.asc()).all()
 
-    # Пересчитываем время для каждого заказа
-    for position, order in enumerate(active_orders, start=1):
-        cumulative_time = position * processing_time_minutes
-        estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
-
-        # Обновляем время в БД
+    # Цепочка: каждый следующий заказ готов через 10 минут после предыдущего
+    prev_ready_at = current_time
+    for order in active_orders:
+        estimated_ready_at = prev_ready_at + timedelta(minutes=processing_time_minutes)
         order.estimated_ready_at = estimated_ready_at
+        prev_ready_at = estimated_ready_at
 
     # Сохраняем изменения
     db.session.commit()
