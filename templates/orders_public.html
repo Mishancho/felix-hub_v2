@@ -700,32 +700,27 @@
 
         // Запросить разрешение на уведомления при загрузке страницы
         if ('Notification' in window) {
-            console.log('🔔 Notification API доступен, текущее разрешение:', Notification.permission);
-
-            if (Notification.permission === 'default') {
-                setTimeout(() => {
-                    if (confirm('Включить уведомления о готовности заказов?')) {
-                        Notification.requestPermission().then(permission => {
-                            console.log('📋 Результат запроса разрешения:', permission);
-                            if (permission === 'granted') {
-                                notificationsEnabled = true;
-                                console.log('✅ Уведомления включены');
-                                // Показываем тестовое уведомление
-                                new Notification('✅ Уведомления включены', {
-                                    body: 'Вы будете получать уведомления о готовности заказов'
-                                });
-                            }
-                        });
-                    }
-                }, 2000);
-            } else if (Notification.permission === 'granted') {
+            if (Notification.permission === 'granted') {
                 notificationsEnabled = true;
-                console.log('✅ Уведомления уже разрешены');
-            } else {
-                console.warn('⚠️ Уведомления заблокированы пользователем');
+            } else if (Notification.permission === 'default') {
+                // Спрашиваем только один раз — запоминаем ответ в localStorage
+                const askedBefore = localStorage.getItem('notifications_asked');
+                if (!askedBefore) {
+                    setTimeout(() => {
+                        if (confirm('Включить уведомления о готовности заказов?')) {
+                            Notification.requestPermission().then(permission => {
+                                if (permission === 'granted') {
+                                    notificationsEnabled = true;
+                                    new Notification('✅ Уведомления включены', {
+                                        body: 'Вы будете получать уведомления о готовности заказов'
+                                    });
+                                }
+                            });
+                        }
+                        localStorage.setItem('notifications_asked', '1');
+                    }, 2000);
+                }
             }
-        } else {
-            console.error('❌ Notification API не поддерживается браузером');
         }
 
         // Проверка изменения статусов заказов каждые 30 секунд
