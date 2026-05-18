@@ -69,7 +69,7 @@ app.config['SQLALCHEMY_DATABASE_URI'] = database_url
 if 'postgresql' in database_url:
     # Для продакшена (Railway, Render) требуется SSL
     # Для локальной разработки SSL не требуется
-    if 'localhost' in database_url or '127.0.0.1' in database_url:
+    if 'localhost' in database_url or '127.0.0.1' in database_url or 'sslmode=disable' in database_url:
         app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
             "connect_args": {"sslmode": "disable"}
         }
