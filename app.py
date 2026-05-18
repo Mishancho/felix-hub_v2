@@ -896,7 +896,10 @@ def mechanic_cancel_order(order_id):
     try:
         order.status = 'отменено'
         db.session.commit()
-        
+
+        # Пересчитываем время для оставшихся активных заказов
+        recalculate_all_active_orders_time()
+
         # Уведомление администратору
         notify_admin_order_cancelled(order)
         
@@ -1083,6 +1086,39 @@ def public_orders():
     )
 
 
+
+def recalculate_all_active_orders_time():
+    """
+    Пересчитывает время готовности для всех активных заказов в очереди.
+    Вызывается при создании нового заказа или изменении статуса.
+
+    Логика:
+    - Получаем все активные заказы, отсортированные по времени создания
+    - Каждому заказу присваиваем время: позиция × 10 минут
+    - Сохраняем обновленное время в БД
+    """
+    processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
+    current_time = datetime.utcnow()
+
+    # Получаем все активные заказы
+    active_orders = Order.query.filter(
+        Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
+    ).order_by(Order.created_at.asc()).all()
+
+    # Пересчитываем время для каждого заказа
+    for position, order in enumerate(active_orders, start=1):
+        cumulative_time = position * processing_time_minutes
+        estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
+
+        # Обновляем время в БД
+        order.estimated_ready_at = estimated_ready_at
+
+    # Сохраняем изменения
+    db.session.commit()
+
+    print(f"✅ Пересчитано время для {len(active_orders)} активных заказов")
+
+
 def calculate_estimated_ready_time():
     """
     Рассчитывает ожидаемое время готовности нового заказа на основе очереди активных заказов.
@@ -1124,6 +1160,20 @@ def calculate_estimated_ready_time():
         'queue_position': len(active_orders) + 1,
         'active_orders_count': len(active_orders)
     }
+
+
+@app.route('/api/orders/recalculate-time', methods=['POST'])
+def recalculate_orders_time():
+    """API для ручного пересчета времени всех активных заказов (для отладки)"""
+    try:
+        recalculate_all_active_orders_time()
+        return jsonify({
+            'success': True,
+            'message': 'Время для всех активных заказов пересчитано'
+        }), 200
+    except Exception as e:
+        print(f"❌ Ошибка пересчета времени: {e}")
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/submit_order', methods=['POST'])
@@ -1280,7 +1330,10 @@ def submit_order():
         
         db.session.add(order)
         db.session.commit()
-        
+
+        # Пересчитываем время для всех активных заказов
+        recalculate_all_active_orders_time()
+
         # Отправка уведомления администратору
         notify_admin_new_order(order)
 
@@ -1547,18 +1600,22 @@ def update_order(order_id):
     try:
         order = Order.query.get_or_404(order_id)
         data = request.get_json()
-        
+
         old_status = order.status
         new_status = data.get('status')
-        
+
         if new_status:
             order.status = new_status
-        
+
         if 'printed' in data:
             order.printed = data['printed']
-        
+
         db.session.commit()
-        
+
+        # Пересчитываем время для всех активных заказов при изменении статуса
+        if old_status != new_status:
+            recalculate_all_active_orders_time()
+
         # Если статус изменён на "готово", отправить уведомление механику
         if old_status != 'готово' and new_status == 'готово':
             notify_mechanic_order_ready(order)
@@ -1646,9 +1703,15 @@ def delete_order(order_id):
     """API для удаления заказа"""
     try:
         order = Order.query.get_or_404(order_id)
+        was_active = order.status in ['новый', 'в работе', 'в ожидании запчасти']
+
         db.session.delete(order)
         db.session.commit()
-        
+
+        # Пересчитываем время для оставшихся активных заказов, если удаленный был активным
+        if was_active:
+            recalculate_all_active_orders_time()
+
         return jsonify({'success': True})
         
     except Exception as e:
