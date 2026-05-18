@@ -867,3 +867,6 @@ msgstr "now"
 
 msgid "should_be_ready"
 msgstr "Should be ready"
+
+msgid "waiting_for_parts"
+msgstr "Waiting for parts"

@@ -870,3 +870,6 @@ msgstr "עכשיו"
 
 msgid "should_be_ready"
 msgstr "אמור להיות מוכן"
+
+msgid "waiting_for_parts"
+msgstr "ממתין לחלקים"

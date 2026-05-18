@@ -857,25 +857,22 @@ def mechanic_orders():
         setattr(order, 'selected_parts_localized', sort_selected_parts_by_sort_order(localized_parts, order.category, cache=sort_cache))
 
     # Рассчитываем время готовности для активных заказов
-    processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
     current_time = datetime.utcnow()
     tz = ZoneInfo(app.config['APP_TIMEZONE'])
 
-    # Получаем все активные заказы механика для расчета очереди
-    active_orders = [o for o in orders if o.status in ['новый', 'в работе', 'в ожидании запчасти']]
-    active_orders.sort(key=lambda x: x.created_at)
+    # Добавляем атрибуты к заказам
+    for order in orders:
+        # Используем сохраненное время из БД, если оно есть
+        if order.status in ['новый', 'в работе', 'в ожидании запчасти'] and order.estimated_ready_at:
+            estimated_ready_at = order.estimated_ready_at
+            ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
 
-    # Каждый заказ в очереди = полные 10 минут
-    for position, order in enumerate(active_orders, start=1):
-        cumulative_time = position * processing_time_minutes
+            # Рассчитываем оставшиеся минуты
+            remaining_seconds = (estimated_ready_at - current_time).total_seconds()
+            estimated_minutes = max(0, int(remaining_seconds / 60))
 
-        # Расчетное время готовности
-        estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
-        ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
-
-        # Добавляем атрибуты к заказу
-        setattr(order, 'estimated_minutes', cumulative_time)
-        setattr(order, 'estimated_ready_time', ready_at_local.strftime('%H:%M'))
+            setattr(order, 'estimated_minutes', estimated_minutes)
+            setattr(order, 'estimated_ready_time', ready_at_local.strftime('%H:%M'))
 
     return render_template('mechanic/orders.html', orders=orders)
 
@@ -1057,35 +1054,23 @@ def public_orders():
         setattr(order, 'selected_parts_localized', sort_selected_parts_by_sort_order(localized_parts, order.category, cache=sort_cache))
 
     # Рассчитываем время готовности для активных заказов
-    processing_time_minutes = int(os.getenv('ORDER_PROCESSING_TIME_MINUTES', '10'))
     current_time = datetime.utcnow()
     tz = ZoneInfo(app.config['APP_TIMEZONE'])
 
-    # Получаем все активные заказы для расчета очереди (не только на текущей странице)
-    all_active_orders = Order.query.filter(
-        Order.status.in_(['новый', 'в работе', 'в ожидании запчасти'])
-    ).order_by(Order.created_at.asc()).all()
-
-    # Каждый заказ в очереди = полные 10 минут
-    order_times = {}
-    for position, active_order in enumerate(all_active_orders, start=1):
-        cumulative_time = position * processing_time_minutes
-        estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
-
-        order_times[active_order.id] = {
-            'estimated_minutes': cumulative_time,
-            'estimated_ready_at': estimated_ready_at
-        }
-
     # Добавляем атрибуты к заказам на текущей странице
     for order in orders:
-        if order.id in order_times:
-            time_info = order_times[order.id]
-            ready_at_local = time_info['estimated_ready_at'].replace(tzinfo=timezone.utc).astimezone(tz)
+        # Используем сохраненное время из БД, если оно есть
+        if order.status in ['новый', 'в работе', 'в ожидании запчасти'] and order.estimated_ready_at:
+            estimated_ready_at = order.estimated_ready_at
+            ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
 
-            setattr(order, 'estimated_minutes', time_info['estimated_minutes'])
+            # Рассчитываем оставшиеся минуты
+            remaining_seconds = (estimated_ready_at - current_time).total_seconds()
+            estimated_minutes = max(0, int(remaining_seconds / 60))
+
+            setattr(order, 'estimated_minutes', estimated_minutes)
             setattr(order, 'estimated_ready_time', ready_at_local.strftime('%H:%M'))
-            setattr(order, 'estimated_ready_timestamp', int(time_info['estimated_ready_at'].timestamp()))
+            setattr(order, 'estimated_ready_timestamp', int(estimated_ready_at.timestamp()))
 
     return render_template(
         'orders_public.html',
@@ -1342,13 +1327,22 @@ def get_orders_queue():
         tz = ZoneInfo(app.config['APP_TIMEZONE'])
         queue_info = []
 
-        # Каждый заказ в очереди = полные 10 минут
+        # Используем сохраненное время из БД для каждого заказа
         for position, order in enumerate(active_orders, start=1):
-            cumulative_time = position * processing_time_minutes
+            # Используем сохраненное время из БД, если оно есть
+            if order.estimated_ready_at:
+                estimated_ready_at = order.estimated_ready_at
+                ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
 
-            # Расчетное время готовности
-            estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
-            ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
+                # Рассчитываем оставшиеся минуты
+                remaining_seconds = (estimated_ready_at - current_time).total_seconds()
+                estimated_minutes = max(0, int(remaining_seconds / 60))
+            else:
+                # Если времени нет в БД, рассчитываем (для старых заказов)
+                cumulative_time = position * processing_time_minutes
+                estimated_ready_at = current_time + timedelta(minutes=cumulative_time)
+                ready_at_local = estimated_ready_at.replace(tzinfo=timezone.utc).astimezone(tz)
+                estimated_minutes = cumulative_time
 
             queue_info.append({
                 'order_id': order.id,
@@ -1357,7 +1351,7 @@ def get_orders_queue():
                 'status': order.status,
                 'created_at': order.created_at.strftime('%Y-%m-%d %H:%M:%S'),
                 'position': position,
-                'estimated_minutes': cumulative_time,
+                'estimated_minutes': estimated_minutes,
                 'estimated_ready_at': ready_at_local.strftime('%H:%M')
             })
 
@@ -1498,6 +1492,7 @@ def get_orders():
             'total': total_orders,
             'new': query.filter(Order.status == 'новый').count(),
             'in_progress': query.filter(Order.status == 'в работе').count(),
+            'waiting': query.filter(Order.status == 'в ожидании запчасти').count(),
             'ready': query.filter(Order.status == 'готово').count(),
             'today': query.filter(Order.created_at >= today_start).count()
         }

@@ -874,3 +874,6 @@ msgstr "сейчас"
 
 msgid "should_be_ready"
 msgstr "Должен быть готов"
+
+msgid "waiting_for_parts"
+msgstr "В ожидании запчасти"

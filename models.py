@@ -427,7 +427,12 @@ class Order(db.Model):
             'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S'),
             'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M:%S')
         }
-        
+
+        # Добавить информацию о времени готовности для активных заказов
+        if self.status in ['новый', 'в работе', 'в ожидании запчасти'] and self.estimated_ready_at:
+            data['estimated_ready_at'] = self.estimated_ready_at.strftime('%Y-%m-%d %H:%M:%S')
+            data['estimated_ready_timestamp'] = int(self.estimated_ready_at.timestamp())
+
         # Добавить информацию о механике, если он есть
         if include_mechanic and self.mechanic:
             data['mechanic'] = {
@@ -435,7 +440,7 @@ class Order(db.Model):
                 'username': self.mechanic.username,
                 'full_name': self.mechanic.full_name
             }
-        
+
         return data
     
     def __repr__(self):
